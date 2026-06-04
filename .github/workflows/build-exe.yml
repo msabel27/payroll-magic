@@ -1,0 +1,39 @@
+name: Build Payroll Magic .exe
+
+# Builds a standalone Windows executable on a real Windows runner and
+# uploads it as a downloadable artifact. No Python needed on your PC.
+#
+# How to use:
+#   1. Push this project to a GitHub repo.
+#   2. GitHub → Actions tab → this workflow runs automatically (or click
+#      "Run workflow").
+#   3. When it finishes, download the "Payroll-Magic-Windows" artifact —
+#      it contains Payroll Magic.exe.
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pyinstaller
+
+      - name: Build executable
+        run: python -m PyInstaller --onefile --windowed --name "Payroll Magic" payroll_magic.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Payroll-Magic-Windows
+          path: "dist/Payroll Magic.exe"
+          if-no-files-found: error

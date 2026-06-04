@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+build/PayrollMagic/
+dist/
+*.spec
+docs/EXAMPLE-output.iif
