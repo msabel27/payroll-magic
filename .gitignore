@@ -4,3 +4,4 @@ build/PayrollMagic/
 dist/
 *.spec
 docs/EXAMPLE-output.iif
+installer_out/

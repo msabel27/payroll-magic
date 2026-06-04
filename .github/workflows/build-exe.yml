@@ -31,7 +31,20 @@ jobs:
       - name: Build executable
         run: python -m PyInstaller --onefile --windowed --name "Payroll Magic" payroll_magic.py
 
-      - name: Upload artifact
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" PayrollMagic.iss'
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: PayrollMagic-Setup
+          path: "installer_out/PayrollMagic-Setup.exe"
+          if-no-files-found: error
+
+      - name: Upload raw executable
         uses: actions/upload-artifact@v4
         with:
           name: Payroll-Magic-Windows
