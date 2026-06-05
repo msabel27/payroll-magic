@@ -203,6 +203,13 @@ var parsed = null, baseName = 'PayrollMagic';
 function fmtMoney(v){
   return v.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2});
 }
+function dateForName(d){
+  var m = (d||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if(!m) return '';
+  var mm = ('0'+m[1]).slice(-2), dd = ('0'+m[2]).slice(-2), yy = m[3];
+  if(yy.length < 4) yy = '20'+yy;
+  return yy + '-' + mm + '-' + dd;   // sortable: 2026-05-27
+}
 function setStatus(msg, cls){
   var s=document.getElementById('status');
   s.textContent = msg || ''; s.className = 'status' + (cls?(' '+cls):'');
@@ -270,7 +277,8 @@ function triggerDownload(filename, text){
 document.getElementById('export').addEventListener('click', function(){
   if (!parsed) return;
   var text = generate(parsed);
-  var fname = baseName + '-QB.iif';
+  var d = dateForName(parsed.date);
+  var fname = 'QBFixed-WthCheckNo-' + baseName + (d ? '-' + d : '') + '.iif';
   try {
     triggerDownload(fname, text);
     setStatus('Exported ✓  ' + fname + '  — then import in QuickBooks: File → Utilities → Import → IIF Files (back up first).', 'ok');

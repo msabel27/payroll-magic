@@ -17,6 +17,18 @@ from payroll_core import parse_gusto, generate_fingercheck, PayrollParseError
 APP_NAME = "Payroll Magic"
 
 
+def _date_for_name(d):
+    """Turn a 'M/D/YYYY' payroll date into a sortable, file-safe '2026-05-27'."""
+    import re
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})$", (d or "").strip())
+    if not m:
+        return ""
+    mm, dd, yy = m.group(1).zfill(2), m.group(2).zfill(2), m.group(3)
+    if len(yy) < 4:
+        yy = "20" + yy
+    return "%s-%s-%s" % (yy, mm, dd)
+
+
 class PayrollMagicApp:
     def __init__(self, root):
         self.root = root
@@ -154,10 +166,11 @@ class PayrollMagicApp:
             emp.docnum = var.get().strip()
         self.parsed.tax_docnum = self.tax_var.get().strip()
 
-        default_name = "PayrollMagic.iif"
+        base = "payroll"
         if self.input_path:
             base = os.path.splitext(os.path.basename(self.input_path))[0]
-            default_name = base + "-QB.iif"
+        d = _date_for_name(self.parsed.date)
+        default_name = "QBFixed-WthCheckNo-" + base + (("-" + d) if d else "") + ".iif"
 
         out_path = filedialog.asksaveasfilename(
             title="Export QuickBooks IIF",
