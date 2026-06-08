@@ -1,7 +1,7 @@
 # Payroll Magic — Design
 
-**Date:** 2026-06-04
-**Status:** approved (built)
+**Updated:** 2026-06-08
+**Status:** built (browser-only)
 
 ## Purpose
 
@@ -10,65 +10,74 @@ journal entry) into a **QuickBooks Desktop–importable IIF** made of individual
 balanced checks — one per employee — so each paycheck reconciles separately against
 the bank. The user types each employee's **check number** before exporting.
 
-## Decisions (from brainstorming)
+## Decisions
 
 | Decision | Choice |
 |----------|--------|
-| Runtime | Windows desktop app (`.exe`) |
-| How the .exe is produced | Cross-built from Linux via Wine + PyInstaller (fallback: `build.bat` on Windows) |
+| Runtime | Runs entirely in the browser (client-side JS) — no install, no server |
+| Delivery | `standalone/` (one HTML file) and `gas/` (same page hosted via Google Apps Script) |
 | Input | Gusto's native IIF export (GENERAL JOURNAL + `Check for <name>` lines) |
 | Structure | One CHECK per employee (separate, so each paycheck reconciles) |
 | Tax handling | One consolidated "Payroll Taxes" check (optional ref#) |
 | Accounts | Keep Gusto's (`Cash in bank`, `Payroll Expenses`) |
-| Name | **Payroll Magic** |
+| Privacy | File is read + converted in the browser; never uploaded anywhere |
+
+The Windows desktop app and installer were removed — the standalone web page covers
+the same need with nothing to install.
 
 ## Architecture
 
-The repo has two deployments that share one conversion logic:
-- **`desktop/`** — Windows app (Python/tkinter) + installer.
-- **`gas/`** — Google Apps Script web app (the logic re-implemented in browser JS,
-  kept behavior-identical to the Python core).
+The converter is plain HTML + JavaScript, runs client-side, and has **no
+dependencies and no network calls**. The same converter ships two ways:
 
-Desktop architecture — two units, separated so the logic is testable without a display:
+- **`standalone/PayrollMagic.html`** — one self-contained file; double-click to run.
+- **`gas/Code.gs` + `gas/Index.html`** — same page served by Apps Script. `Code.gs`
+  only serves the page (a 4-line `doGet`); all logic is client-side in `Index.html`.
 
-- **`desktop/payroll_core.py`** — pure functions, no GUI:
-  - `parse_gusto(text) -> ParsedPayroll` — header-driven parse (reads columns by
-    name from the `!TRNS`/`!SPL` headers, so column-order changes don't break it).
-    Employees = bank-account splits whose memo matches `Check for <name>`. Tax =
-    remaining cash (`total cash out − sum of employee nets`), so output always
-    balances even if Gusto reshuffles its lines.
-  - `generate_quickbooks_iif(parsed) -> str` — emits the split-check IIF.
-    Each check: `TRNS CHECK` cash out of the bank, one `SPL` offset into the
-    expense account, balancing to zero. QB-safe formatting: tabs, 2 decimals, no
-    thousands commas, no blank spacer lines, CRLF endings.
-- **`desktop/payroll_magic.py`** — tkinter GUI (stdlib only). Open → table of
-  employees + check# entry boxes (+ optional tax ref#) → Export (save dialog).
-  Clean error dialogs; never crashes on bad input.
-- **`gas/Code.gs` + `gas/Index.html`** — same flow in the browser; `Code.gs`
-  only serves the page, all logic is client-side in `Index.html`.
+### The converter logic (inside the `<script>` of each HTML file)
+
+- `parseGusto(text) -> parsed` — header-driven parse (reads columns by name from the
+  `!TRNS`/`!SPL` headers, so column-order changes don't break it). Employees =
+  bank-account splits whose memo matches `Check for <name>`. Tax = remaining cash
+  (`total cash out − sum of employee nets`), so output always balances even if Gusto
+  reshuffles its lines.
+- `generate(parsed) -> string` — emits the split-check IIF. Each check: `TRNS CHECK`
+  cash out of the bank, one `SPL` offset into the expense account, balancing to zero.
+  QB-safe formatting: tabs, 2 decimals, no thousands commas, no blank spacer lines,
+  CRLF endings.
 
 ## Data flow
 
 ```
-Gusto .iif ──parse_gusto──> ParsedPayroll ──[user types check #s]──>
-            generate_quickbooks_iif ──> QuickBooks-ready .iif ──> QB Desktop import
+Gusto .iif ──parseGusto──> parsed ──[user types check #s]──>
+            generate ──> QuickBooks-ready .iif ──> QB Desktop import
 ```
 
 ## Error handling
 
-- Not an IIF / no transactions / no `Check for` lines → `PayrollParseError`,
-  shown as a friendly dialog.
+- Not an IIF / no transactions / no `Check for` lines → a clear in-page error.
 - Amounts tolerant of commas, `$`, blanks.
 - Tax check omitted when it computes to 0.
+- If a browser blocks the download, a "Show text" fallback lets the user copy the
+  result and save it manually.
 
 ## Testing
 
-`tests/test_core.py` runs headless and verifies, against the real sample:
-parsing (employees, amounts, tax, date, accounts), per-check balancing, DOCNUM
-placement, QB-safe formatting (no commas / no blank lines / CRLF), blank-docnum
-handling, and clean failure on garbage input. The GUI is smoke-tested under Xvfb.
+`tests/test.js` (Node) extracts the logic from **both** HTML files and checks it
+against `tests/sample-gusto.iif`: parsing (employees, amounts, tax, accounts),
+per-check balancing, DOCNUM placement, and QB-safe formatting (no commas / no blank
+lines / CRLF). Running it on both files guards `standalone/` and `gas/` against
+drift. Run: `node tests/test.js`.
+
+## Known limitation / next
+
+Direct-deposit handling: Gusto debits all direct deposits to the bank as **one
+combined ACH** (plus one tax debit), not per employee. So per-employee checks
+reconcile for **paper checks** but not for **direct deposit**, which should roll up
+into a single "Direct Deposit" transaction matching the lump debit. Needs a real
+direct-deposit Gusto export to implement the rollup.
 
 ## Out of scope (YAGNI)
 
-Per-employee tax breakdown (user explicitly doesn't need it), multi-file batch,
-config screens, direct QB API integration.
+Per-employee tax breakdown, multi-file batch, config screens, direct QB API
+integration.

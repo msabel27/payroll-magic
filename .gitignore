@@ -1,7 +1,3 @@
 __pycache__/
 *.pyc
-*.spec
-desktop/build/
-desktop/dist/
-desktop/installer_out/
 docs/EXAMPLE-output.iif

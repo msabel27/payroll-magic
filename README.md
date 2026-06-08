@@ -77,27 +77,39 @@ always matches the original run.
 4. **Import** in QuickBooks Desktop: *File → Utilities → Import → IIF Files*
    (back up your company file first — IIF imports can't be undone).
 
-## Two ways to run it — pick one
+## How to use it — nothing to install
 
-The repo is split into self-contained deployments, each with its own step-by-step
-README. They all produce the **exact same** QuickBooks-ready output.
+**Recommended: the standalone file.** It's a single web page that runs in your
+browser. No install, no Python, no account, no internet, no server.
 
-| | 📁 **[`standalone/`](standalone/README.md)** | 📁 **[`gas/`](gas/README.md)** | 📁 **[`desktop/`](desktop/README.md)** |
-|---|---|---|---|
-| What it is | One HTML file | A web page in your Google account | A native Windows app |
-| Setup | **None — double-click the file** | Paste 2 files + deploy once | Run the installer once |
-| Needs | A web browser (that's it) | A Google account | Windows |
-| Internet | No | To open the link | No |
-| Data privacy | Processed in your browser, never uploaded | Processed in your browser, never uploaded | All local |
-| Best when | You want the simplest thing possible | You want a shareable link / any device | You want a desktop install with shortcuts |
+1. **Download [`standalone/PayrollMagic.html`](standalone/PayrollMagic.html)** to
+   your computer. *(On that page click the **⬇ Download raw file** button — or open
+   **Raw**, then right-click → **Save as**.)*
+2. **Double-click the file.** It opens in your browser (Chrome/Edge).
+3. **Choose Gusto IIF** → type each employee's **check number** → **Export
+   QuickBooks IIF**. It downloads as `QBFixed-WthCheckNo-<name>-<date>.iif`.
+4. In **QuickBooks Desktop**: *File → Utilities → Import → IIF Files* → pick that
+   file. **(Back up your company file first — IIF imports can't be undone.)**
 
-- **Standalone (simplest):** download **[`standalone/PayrollMagic.html`](standalone/PayrollMagic.html)**, double-click it. See **[`standalone/README.md`](standalone/README.md)**.
-- **Google Apps Script:** see **[`gas/README.md`](gas/README.md)**.
-- **Windows desktop:** see **[`desktop/README.md`](desktop/README.md)**. The
-  installer is built automatically by `.github/workflows/build-exe.yml` and
-  attached to **[Releases](../../releases/latest)**.
+That's the whole thing. Copy the one `.html` file to any other computer and it
+works there too. Your payroll file is read and converted **inside your browser** —
+it is never uploaded anywhere.
 
-`docs/DESIGN.md` has the architecture and design decisions.
+### Want a shared link instead of a file?
+
+There's also a **Google Apps Script** version — the same converter hosted as a
+private web page in your own Google account, so you bookmark a URL instead of
+keeping a file. Setup steps are in **[`gas/README.md`](gas/README.md)**.
+
+| | 📁 **[`standalone/`](standalone/README.md)** — one file | 📁 **[`gas/`](gas/README.md)** — hosted link |
+|---|---|---|
+| Setup | None — double-click the file | Paste 2 files + deploy once (~5 min) |
+| Needs | A web browser | A Google account |
+| Updates | Replace the file | Re-deploy once, link stays the same |
+| Privacy | Runs in your browser, never uploaded | Runs in your browser, never uploaded |
+
+Both produce the **exact same** output. `docs/DESIGN.md` has the design details;
+`tests/test.js` checks the converter (run with `node tests/test.js`).
 
 ## Notes
 
