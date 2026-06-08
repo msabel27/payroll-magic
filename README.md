@@ -79,20 +79,19 @@ always matches the original run.
 
 ## Two ways to run it — pick one
 
-The repo is split into two self-contained deployments, each with its own
-step-by-step README:
+The repo is split into self-contained deployments, each with its own step-by-step
+README. They all produce the **exact same** QuickBooks-ready output.
 
-| | 📁 **[`gas/`](gas/README.md)** — Google Apps Script | 📁 **[`desktop/`](desktop/README.md)** — Windows desktop |
-|---|---|---|
-| What it is | A private web page in your Google account | A native Windows app / installer |
-| Install | Nothing — runs in the browser | Download `PayrollMagic-Setup.exe` (or build it) |
-| Setup | Paste 2 files + deploy once (~5 min) | Run the installer once |
-| Best when | You want zero install, any device | You want a local desktop app |
-| Data privacy | File processed in your browser, never uploaded | All local |
+| | 📁 **[`standalone/`](standalone/README.md)** | 📁 **[`gas/`](gas/README.md)** | 📁 **[`desktop/`](desktop/README.md)** |
+|---|---|---|---|
+| What it is | One HTML file | A web page in your Google account | A native Windows app |
+| Setup | **None — double-click the file** | Paste 2 files + deploy once | Run the installer once |
+| Needs | A web browser (that's it) | A Google account | Windows |
+| Internet | No | To open the link | No |
+| Data privacy | Processed in your browser, never uploaded | Processed in your browser, never uploaded | All local |
+| Best when | You want the simplest thing possible | You want a shareable link / any device | You want a desktop install with shortcuts |
 
-Both produce the **exact same** QuickBooks-ready output — they share the same
-conversion logic.
-
+- **Standalone (simplest):** download **[`standalone/PayrollMagic.html`](standalone/PayrollMagic.html)**, double-click it. See **[`standalone/README.md`](standalone/README.md)**.
 - **Google Apps Script:** see **[`gas/README.md`](gas/README.md)**.
 - **Windows desktop:** see **[`desktop/README.md`](desktop/README.md)**. The
   installer is built automatically by `.github/workflows/build-exe.yml` and

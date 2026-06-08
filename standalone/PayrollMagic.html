@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { --bg:#f5f6f8; --card:#fff; --ink:#1f2430; --muted:#6b7280;
+            --accent:#5b4cdb; --line:#e5e7eb; --good:#0a8f54; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink);
+           font-family:"Segoe UI",system-ui,Arial,sans-serif; }
+    .wrap { max-width:680px; margin:0 auto; padding:22px 16px 60px; }
+    h1 { font-size:22px; margin:0 0 2px; }
+    .sub { color:var(--muted); font-size:13px; margin:0 0 18px; }
+    .card { background:var(--card); border:1px solid var(--line);
+            border-radius:12px; padding:18px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+    .row { display:flex; align-items:center; gap:10px; padding:8px 0;
+           border-bottom:1px solid var(--line); }
+    .row:last-child { border-bottom:0; }
+    .name { flex:1 1 auto; font-size:14px; }
+    .amt { width:120px; text-align:right; font-variant-numeric:tabular-nums;
+           font-size:14px; color:#111; }
+    .docnum { width:140px; padding:7px 9px; border:1px solid #cfd3da;
+              border-radius:7px; font-size:14px; }
+    .docnum:focus { outline:2px solid var(--accent); border-color:var(--accent); }
+    .head { font-weight:600; color:var(--muted); font-size:12px;
+            text-transform:uppercase; letter-spacing:.03em; border-bottom:2px solid var(--line); }
+    .tax .name, .tax .amt { font-weight:700; }
+    .btn { background:var(--accent); color:#fff; border:0; border-radius:9px;
+           padding:11px 18px; font-size:15px; font-weight:600; cursor:pointer; }
+    .btn:disabled { background:#b9b4ea; cursor:default; }
+    .btn.secondary { background:#eef0f4; color:#333; }
+    .filebtn { display:inline-block; }
+    input[type=file] { display:none; }
+    .pick { display:inline-block; background:#eef0f4; border:1px solid #cfd3da;
+            border-radius:9px; padding:10px 16px; font-size:14px; cursor:pointer; }
+    .toolbar { display:flex; justify-content:space-between; align-items:center;
+               gap:12px; margin-top:16px; flex-wrap:wrap; }
+    .status { color:var(--muted); font-size:13px; min-height:18px; margin-top:10px; }
+    .ok { color:var(--good); }
+    .err { color:#c0392b; }
+    .filelabel { color:var(--muted); font-size:13px; margin-top:8px; }
+    textarea { width:100%; height:160px; margin-top:12px; font-family:monospace;
+               font-size:12px; border:1px solid var(--line); border-radius:8px; padding:8px; }
+    .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>&#10024; Payroll Magic</h1>
+    <p class="sub">Gusto IIF &rarr; QuickBooks Desktop &mdash; one check per employee. Your file stays in your browser.</p>
+
+    <div class="card">
+      <label class="pick filebtn">
+        Choose Gusto IIF&hellip;
+        <input id="file" type="file" accept=".iif,.txt">
+      </label>
+      <div id="filelabel" class="filelabel">No file chosen.</div>
+
+      <div id="table" class="hidden" style="margin-top:14px;">
+        <div class="row head">
+          <div class="name">Employee</div>
+          <div class="amt">Amount</div>
+          <div style="width:140px;">Check #</div>
+        </div>
+        <div id="rows"></div>
+      </div>
+
+      <div class="toolbar">
+        <button id="export" class="btn" disabled>Export QuickBooks IIF</button>
+        <button id="copyToggle" class="btn secondary hidden">Trouble downloading? Show text</button>
+      </div>
+      <div id="status" class="status"></div>
+      <textarea id="out" class="hidden" readonly></textarea>
+      <div id="outhint" class="hint hidden">Select all (Ctrl+A), copy, paste into Notepad, and Save As a file ending in <b>.iif</b>.</div>
+    </div>
+  </div>
+
+<script>
+/* ---------- core logic (ported from the desktop app) ---------- */
+
+function money(t){
+  if (t == null) return 0;
+  t = String(t).trim().replace(/,/g,'').replace(/\$/g,'');
+  if (t === '') return 0;
+  var v = parseFloat(t);
+  return isNaN(v) ? 0 : v;
+}
+
+function reformatDate(t){
+  t = (t || '').trim();
+  var m = t.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);
+  if (!m) return t;
+  var mm = parseInt(m[1],10), dd = parseInt(m[2],10), yy = parseInt(m[3],10);
+  if (yy < 100) yy += 2000;
+  return mm + '/' + dd + '/' + yy;
+}
+
+function headerMap(fields){
+  var cols = {};
+  for (var i=0;i<fields.length;i++){
+    var key = fields[i].replace(/^!/,'').trim().toUpperCase();
+    if (key && !(key in cols)) cols[key] = i;
+  }
+  return cols;
+}
+function getCol(row, cols, name){
+  var idx = cols[name.toUpperCase()];
+  if (idx == null || idx >= row.length) return '';
+  return row[idx];
+}
+
+function parseGusto(text){
+  var lines = text.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
+  var trnsCols=null, splCols=null;
+  var result = { date:'', bankAccount:'', expenseAccount:'', employees:[], taxTotal:0 };
+  var foundBlock=false, inBlock=false, curTrns=null, curSpls=[];
+
+  function finish(){
+    if (!curTrns) return;
+    foundBlock = true;
+    var tcols=curTrns.cols, trow=curTrns.row;
+    var bank = getCol(trow,tcols,'ACCNT').trim();
+    if (bank) result.bankAccount = bank;
+    result.date = reformatDate(getCol(trow,tcols,'DATE'));
+    var otherCash = money(getCol(trow,tcols,'AMOUNT'));
+    var expenseGuess = '';
+    for (var i=0;i<curSpls.length;i++){
+      var scols=curSpls[i].cols, srow=curSpls[i].row;
+      var acct=getCol(srow,scols,'ACCNT').trim();
+      var amt=money(getCol(srow,scols,'AMOUNT'));
+      var memo=getCol(srow,scols,'MEMO').trim();
+      var m=memo.match(/^\s*check\s+for\s+(.+?)\s*$/i);
+      if (acct===result.bankAccount && m){
+        result.employees.push({ name:m[1].trim(), amount:Math.abs(amt), docnum:'' });
+      } else if (acct===result.bankAccount){
+        otherCash += amt;
+      } else if (!expenseGuess){
+        expenseGuess = acct;
+      }
+    }
+    if (expenseGuess) result.expenseAccount = expenseGuess;
+    result.taxTotal += Math.abs(otherCash);
+  }
+
+  for (var li=0; li<lines.length; li++){
+    var raw = lines[li];
+    if (raw.trim()==='') continue;
+    var fields = raw.split('\t');
+    var tag = fields[0].trim().toUpperCase();
+    if (tag==='!TRNS'){ trnsCols=headerMap(fields); continue; }
+    if (tag==='!SPL'){ splCols=headerMap(fields); continue; }
+    if (tag.charAt(0)==='!') continue;
+    if (tag==='ACCNT'||tag==='CLASS'||tag==='CUST'||tag==='VEND'||tag==='EMP') continue;
+    if (tag==='TRNS'){
+      if (inBlock) finish();
+      inBlock=true; curTrns={cols:(trnsCols||headerMap(fields)), row:fields}; curSpls=[];
+    } else if (tag==='SPL'){
+      if (inBlock) curSpls.push({cols:(splCols||headerMap(fields)), row:fields});
+    } else if (tag==='ENDTRNS'){
+      if (inBlock) finish();
+      inBlock=false; curTrns=null; curSpls=[];
+    }
+  }
+  if (inBlock) finish();
+
+  if (!foundBlock) throw new Error("No transactions found. This doesn't look like a Gusto IIF export.");
+  if (!result.employees.length) throw new Error("No employee checks found. Expected 'Check for <name>' lines.");
+  if (!result.expenseAccount) result.expenseAccount = 'Payroll Expenses';
+  if (!result.bankAccount) result.bankAccount = 'Cash in bank';
+  return result;
+}
+
+function amt(v){ return (v + 0).toFixed(2); }
+
+function checkBlock(date, bank, expense, name, net, docnum){
+  var trns = ['TRNS','CHECK',date,bank,'',amt(-net),name,docnum,'','N','N'];
+  var spl  = ['SPL','CHECK',date,expense,'',amt(net),'','','','NONEED'];
+  return [trns.join('\t'), spl.join('\t'), 'ENDTRNS'];
+}
+
+function generate(parsed){
+  var out = [];
+  out.push(['!TRNS','TRNSTYPE','DATE','ACCNT','CLASS','AMOUNT','NAME','DOCNUM','MEMO','CLEAR','TOPRINT'].join('\t'));
+  out.push(['!SPL','TRNSTYPE','DATE','ACCNT','CLASS','AMOUNT','NAME','INVITEM','MEMO','REIMBEXP'].join('\t'));
+  out.push('!ENDTRNS');
+  parsed.employees.forEach(function(e){
+    out = out.concat(checkBlock(parsed.date, parsed.bankAccount, parsed.expenseAccount,
+                                e.name, e.amount, (e.docnum||'').trim()));
+  });
+  if (Math.round(parsed.taxTotal*100)/100 > 0){
+    out = out.concat(checkBlock(parsed.date, parsed.bankAccount, parsed.expenseAccount,
+                                'Payroll Taxes', parsed.taxTotal, (parsed.taxDocnum||'').trim()));
+  }
+  return out.join('\r\n') + '\r\n';
+}
+
+/* ---------- UI ---------- */
+
+var parsed = null, baseName = 'PayrollMagic';
+
+function fmtMoney(v){
+  return v.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2});
+}
+function dateForName(d){
+  var m = (d||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if(!m) return '';
+  var mm = ('0'+m[1]).slice(-2), dd = ('0'+m[2]).slice(-2), yy = m[3];
+  if(yy.length < 4) yy = '20'+yy;
+  return yy + '-' + mm + '-' + dd;   // sortable: 2026-05-27
+}
+function setStatus(msg, cls){
+  var s=document.getElementById('status');
+  s.textContent = msg || ''; s.className = 'status' + (cls?(' '+cls):'');
+}
+
+document.getElementById('file').addEventListener('change', function(ev){
+  var f = ev.target.files[0];
+  if (!f) return;
+  baseName = f.name.replace(/\.[^.]+$/,'') || 'PayrollMagic';
+  document.getElementById('filelabel').textContent = 'Loaded: ' + f.name;
+  var reader = new FileReader();
+  reader.onload = function(){
+    try {
+      parsed = parseGusto(String(reader.result));
+      renderRows();
+      document.getElementById('table').classList.remove('hidden');
+      document.getElementById('export').disabled = false;
+      var n = parsed.employees.length;
+      setStatus(n + ' employee check' + (n===1?'':'s') + ' + tax. Enter check numbers, then Export.');
+    } catch(e){
+      parsed = null;
+      document.getElementById('table').classList.add('hidden');
+      document.getElementById('export').disabled = true;
+      setStatus(e.message, 'err');
+    }
+  };
+  reader.readAsText(f);
+});
+
+function renderRows(){
+  var box = document.getElementById('rows');
+  box.innerHTML = '';
+  parsed.employees.forEach(function(e, i){
+    var row = document.createElement('div'); row.className='row';
+    row.innerHTML = '<div class="name"></div><div class="amt"></div>' +
+                    '<input class="docnum" type="text" placeholder="check #">';
+    row.querySelector('.name').textContent = e.name;
+    row.querySelector('.amt').textContent = fmtMoney(e.amount);
+    row.querySelector('.docnum').addEventListener('input', function(ev){
+      parsed.employees[i].docnum = ev.target.value;
+    });
+    box.appendChild(row);
+  });
+  if (Math.round(parsed.taxTotal*100)/100 > 0){
+    var row = document.createElement('div'); row.className='row tax';
+    row.innerHTML = '<div class="name">Payroll Taxes (ref# optional)</div><div class="amt"></div>' +
+                    '<input class="docnum" type="text" placeholder="ref # (optional)">';
+    row.querySelector('.amt').textContent = fmtMoney(parsed.taxTotal);
+    row.querySelector('.docnum').addEventListener('input', function(ev){
+      parsed.taxDocnum = ev.target.value;
+    });
+    box.appendChild(row);
+  }
+}
+
+function triggerDownload(filename, text){
+  var blob = new Blob([text], {type:'application/octet-stream'});
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+}
+
+document.getElementById('export').addEventListener('click', function(){
+  if (!parsed) return;
+  var text = generate(parsed);
+  var d = dateForName(parsed.date);
+  var fname = 'QBFixed-WthCheckNo-' + baseName + (d ? '-' + d : '') + '.iif';
+  try {
+    triggerDownload(fname, text);
+    setStatus('Exported ✓  ' + fname + '  — then import in QuickBooks: File → Utilities → Import → IIF Files (back up first).', 'ok');
+  } catch(e){
+    setStatus('Download blocked by the browser — use "Show text" to copy it instead.', 'err');
+  }
+  // always populate the fallback textarea
+  var ta = document.getElementById('out');
+  ta.value = text;
+  document.getElementById('copyToggle').classList.remove('hidden');
+});
+
+document.getElementById('copyToggle').addEventListener('click', function(){
+  var ta = document.getElementById('out');
+  var hint = document.getElementById('outhint');
+  var hidden = ta.classList.toggle('hidden');
+  hint.classList.toggle('hidden', hidden);
+  if (!hidden){ ta.focus(); ta.select(); }
+});
+</script>
+</body>
+</html>
