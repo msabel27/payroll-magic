@@ -1,8 +1,25 @@
 # ✨ Payroll Magic
 
-**Turns a Gusto payroll export into a QuickBooks Desktop file you can actually reconcile — one clean check per employee.**
+### Make your Gusto payroll actually reconcile in QuickBooks Desktop — in about 10 seconds.
+
+Payroll Magic turns Gusto's messy, one-big-blob IIF export into **one clean,
+balanced check per employee** that imports cleanly and ticks off your bank rec
+line-by-line.
+
+**🆓 Free · 🔒 Private (runs in your browser, nothing uploaded) · ⬇️ No install, no sign-up**
+
+> **Try it in 3 steps:** download **[`standalone/PayrollMagic.html`](standalone/PayrollMagic.html)** → double-click it → drop in your Gusto file. That's it.
+
+*Made by a bookkeeper who was tired of fighting the Gusto → QuickBooks import.
+If it saves you a headache, ⭐ the repo so others can find it.*
 
 ---
+
+## Who it's for
+
+Anyone who runs payroll in **Gusto** and keeps their books in **QuickBooks
+Desktop** — bookkeepers, accountants, and small-business owners who just want the
+bank reconciliation to *work* without hand-fixing every import.
 
 ## The problem
 
@@ -121,3 +138,29 @@ Both produce the **exact same** output. `docs/DESIGN.md` has the design details;
   single tax check, and the totals always tie back to the original file.
 - When QuickBooks imports the file, any payee name or account it hasn't seen before
   is offered for creation on the spot.
+
+## A quick word on trust
+
+This handles your payroll numbers, so: it runs **entirely in your browser**, makes
+**no network calls**, and **uploads nothing** — you can read every line in
+[`standalone/PayrollMagic.html`](standalone/PayrollMagic.html). It never invents
+data; it only re-shapes the same dollars Gusto gave you, and the totals always tie
+back to the original. Still, **always back up your QuickBooks company file before
+importing**, and eyeball the first run against your Gusto totals.
+
+## Found a bug or have an idea?
+
+Open an [issue](../../issues) — pull requests welcome too. If a payroll setup
+produces something unexpected (especially **direct deposit** — see the note in
+[`docs/DESIGN.md`](docs/DESIGN.md)), a scrubbed sample of the Gusto export helps a lot.
+
+---
+
+<div align="center">
+
+**Free and open. No accounts, no tracking, no catch.**
+If Payroll Magic saved you some time, leave a ⭐ — it helps other bookkeepers find it.
+
+*Happy reconciling.* 🪄
+
+</div>
