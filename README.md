@@ -77,16 +77,28 @@ always matches the original run.
 4. **Import** in QuickBooks Desktop: *File → Utilities → Import → IIF Files*
    (back up your company file first — IIF imports can't be undone).
 
-## Versions in this repo
+## Two ways to run it — pick one
 
-- **`gas/`** — the browser version (Google Apps Script web app). Runs entirely in
-  your browser; your payroll file never leaves your computer.
-- **`payroll_magic.py` / `payroll_core.py`** — the desktop app (Python/tkinter) and
-  its conversion engine. `payroll_core.py` is GUI-free and fully unit-tested.
-- **`PayrollMagic.iss` + `.github/workflows/`** — builds a Windows installer
-  (`PayrollMagic-Setup.exe`) automatically in the cloud.
-- **`tests/`** — test suite + a sample export (with placeholder names). Run
-  `python3 tests/test_core.py`.
+The repo is split into two self-contained deployments, each with its own
+step-by-step README:
+
+| | 📁 **[`gas/`](gas/README.md)** — Google Apps Script | 📁 **[`desktop/`](desktop/README.md)** — Windows desktop |
+|---|---|---|
+| What it is | A private web page in your Google account | A native Windows app / installer |
+| Install | Nothing — runs in the browser | Download `PayrollMagic-Setup.exe` (or build it) |
+| Setup | Paste 2 files + deploy once (~5 min) | Run the installer once |
+| Best when | You want zero install, any device | You want a local desktop app |
+| Data privacy | File processed in your browser, never uploaded | All local |
+
+Both produce the **exact same** QuickBooks-ready output — they share the same
+conversion logic.
+
+- **Google Apps Script:** see **[`gas/README.md`](gas/README.md)**.
+- **Windows desktop:** see **[`desktop/README.md`](desktop/README.md)**. The
+  installer is built automatically by `.github/workflows/build-exe.yml` and
+  attached to **[Releases](../../releases/latest)**.
+
+`docs/DESIGN.md` has the architecture and design decisions.
 
 ## Notes
 

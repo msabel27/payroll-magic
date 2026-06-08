@@ -24,9 +24,14 @@ the bank. The user types each employee's **check number** before exporting.
 
 ## Architecture
 
-Two units, deliberately separated so the logic is testable without a display:
+The repo has two deployments that share one conversion logic:
+- **`desktop/`** — Windows app (Python/tkinter) + installer.
+- **`gas/`** — Google Apps Script web app (the logic re-implemented in browser JS,
+  kept behavior-identical to the Python core).
 
-- **`payroll_core.py`** — pure functions, no GUI:
+Desktop architecture — two units, separated so the logic is testable without a display:
+
+- **`desktop/payroll_core.py`** — pure functions, no GUI:
   - `parse_gusto(text) -> ParsedPayroll` — header-driven parse (reads columns by
     name from the `!TRNS`/`!SPL` headers, so column-order changes don't break it).
     Employees = bank-account splits whose memo matches `Check for <name>`. Tax =
@@ -36,9 +41,11 @@ Two units, deliberately separated so the logic is testable without a display:
     Each check: `TRNS CHECK` cash out of the bank, one `SPL` offset into the
     expense account, balancing to zero. QB-safe formatting: tabs, 2 decimals, no
     thousands commas, no blank spacer lines, CRLF endings.
-- **`payroll_magic.py`** — tkinter GUI (stdlib only). Open → table of
+- **`desktop/payroll_magic.py`** — tkinter GUI (stdlib only). Open → table of
   employees + check# entry boxes (+ optional tax ref#) → Export (save dialog).
   Clean error dialogs; never crashes on bad input.
+- **`gas/Code.gs` + `gas/Index.html`** — same flow in the browser; `Code.gs`
+  only serves the page, all logic is client-side in `Index.html`.
 
 ## Data flow
 
