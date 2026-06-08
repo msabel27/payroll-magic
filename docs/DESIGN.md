@@ -5,10 +5,10 @@
 
 ## Purpose
 
-A weekly desktop tool that converts **Gusto's native IIF payroll export** into a
-**QuickBooks Desktop–importable IIF**, formatted in the **FingerCheck** style the
-user already reconciles against. The user types each employee's **check number**
-before exporting.
+A weekly tool that converts **Gusto's native IIF payroll export** (a single lumped
+journal entry) into a **QuickBooks Desktop–importable IIF** made of individual,
+balanced checks — one per employee — so each paycheck reconciles separately against
+the bank. The user types each employee's **check number** before exporting.
 
 ## Decisions (from brainstorming)
 
@@ -32,7 +32,7 @@ Two units, deliberately separated so the logic is testable without a display:
     Employees = bank-account splits whose memo matches `Check for <name>`. Tax =
     remaining cash (`total cash out − sum of employee nets`), so output always
     balances even if Gusto reshuffles its lines.
-  - `generate_fingercheck(parsed) -> str` — emits the FingerCheck-layout IIF.
+  - `generate_quickbooks_iif(parsed) -> str` — emits the split-check IIF.
     Each check: `TRNS CHECK` cash out of the bank, one `SPL` offset into the
     expense account, balancing to zero. QB-safe formatting: tabs, 2 decimals, no
     thousands commas, no blank spacer lines, CRLF endings.
@@ -44,7 +44,7 @@ Two units, deliberately separated so the logic is testable without a display:
 
 ```
 Gusto .iif ──parse_gusto──> ParsedPayroll ──[user types check #s]──>
-            generate_fingercheck ──> QuickBooks-ready .iif ──> QB Desktop import
+            generate_quickbooks_iif ──> QuickBooks-ready .iif ──> QB Desktop import
 ```
 
 ## Error handling

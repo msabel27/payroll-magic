@@ -1,8 +1,8 @@
 """Payroll Magic - desktop GUI.
 
 Open a Gusto IIF export, type each employee's check number, and export a
-QuickBooks-Desktop-ready IIF (FingerCheck style: one balanced CHECK per
-employee plus one tax check).
+QuickBooks-Desktop-ready IIF: one balanced CHECK per employee plus one tax
+check, so each paycheck reconciles separately against the bank.
 
 Run:  python3 payroll_magic.py
 Build (Windows .exe):  see build/ for the PyInstaller spec.
@@ -12,7 +12,7 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from payroll_core import parse_gusto, generate_fingercheck, PayrollParseError
+from payroll_core import parse_gusto, generate_quickbooks_iif, PayrollParseError
 
 APP_NAME = "Payroll Magic"
 
@@ -180,7 +180,7 @@ class PayrollMagicApp:
         if not out_path:
             return
         try:
-            text = generate_fingercheck(self.parsed)
+            text = generate_quickbooks_iif(self.parsed)
             # newline="" so our explicit CRLF is preserved verbatim
             with open(out_path, "w", encoding="utf-8", newline="") as f:
                 f.write(text)

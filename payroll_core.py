@@ -1,8 +1,9 @@
 """Payroll Magic - core conversion logic (no GUI).
 
-Parses Gusto's native IIF payroll export and regenerates it in the
-FingerCheck style: one balanced CHECK per employee (plus one tax check),
-formatted so QuickBooks Desktop can import it.
+Parses Gusto's native IIF payroll export (a single lumped journal entry) and
+regenerates it as individual, balanced CHECK transactions — one per employee
+plus one consolidated tax check — formatted so QuickBooks Desktop can import it
+and so each paycheck reconciles separately against the bank.
 
 Kept GUI-free on purpose so the logic can be unit-tested headlessly.
 """
@@ -51,7 +52,7 @@ def _money(text):
 
 
 def _reformat_date(text):
-    """Normalize a date like '05/27/26' to FingerCheck style '5/27/2026'."""
+    """Normalize a date like '05/27/26' to QuickBooks style '5/27/2026'."""
     t = (text or "").strip()
     m = re.match(r"^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$", t)
     if not m:
@@ -207,9 +208,10 @@ def _check_block(date, bank, expense, name, net, docnum, memo=""):
     return ["\t".join(trns), "\t".join(spl), "ENDTRNS"]
 
 
-def generate_fingercheck(parsed, line_ending="\r\n"):
-    """Build the FingerCheck-style, QB-importable IIF text from a ParsedPayroll.
+def generate_quickbooks_iif(parsed, line_ending="\r\n"):
+    """Build the QuickBooks-importable IIF text from a ParsedPayroll.
 
+    Emits one balanced CHECK per employee plus the consolidated tax check.
     Each employee's check# comes from EmployeeCheck.docnum; the tax check
     uses parsed.tax_docnum (both optional / may be blank).
     """

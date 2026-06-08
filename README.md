@@ -1,67 +1,100 @@
 # ✨ Payroll Magic
 
-Turns **Gusto's** native IIF payroll export into a **QuickBooks Desktop**–ready
-IIF, in the **FingerCheck** style: one balanced `CHECK` per employee (plus one
-tax check), with **you typing each check number** before exporting.
+**Turns a Gusto payroll export into a QuickBooks Desktop file you can actually reconcile — one clean check per employee.**
 
-## First-time setup (one double-click)
+---
 
-1. Copy this `payroll-magic` folder to your Windows PC.
-2. Double-click **`Build Payroll Magic.bat`**.
-   - It uses Python if you already have it, otherwise it **downloads and installs
-     Python quietly for you** — no python.org visit, no clicking through an
-     installer. (Internet needed the first time only.)
-   - When it finishes, your app is at **`dist\Payroll Magic.exe`**. Make a Desktop
-     shortcut to it if you like.
+## The problem
 
-That's the only setup. From then on it's just the weekly flow below.
+When you run payroll in Gusto and export it for QuickBooks Desktop, Gusto writes
+the **entire payroll run as a single lumped journal entry** (one `GENERAL JOURNAL`
+transaction). Everyone's net pay, the gross wages, and all the taxes are bundled
+together into that one entry.
 
-## Weekly use (the normal flow)
+That causes two real headaches:
 
-1. Double-click **`Payroll Magic.exe`**.
-2. Click **Open Gusto IIF…** and pick this week's Gusto export.
-3. The window lists every employee with their net pay and a **Check #** box —
-   type the check number for each one. (The **Payroll Taxes** row's ref# is
-   optional — leave it blank if taxes go out by automatic ACH.)
-4. Click **Export IIF…** and choose where to save.
-5. In QuickBooks Desktop: **File → Utilities → Import → IIF Files** → pick the
-   file you just saved. *(Back up your company file first — IIF imports can't be
-   undone.)*
+1. **You can't reconcile the bank.** In real life, each employee's paycheck (or
+   direct deposit) clears your bank account as its **own** separate withdrawal,
+   and your tax payment clears separately too. But Gusto's file only gives
+   QuickBooks **one combined journal entry** — so there are no individual
+   paycheck transactions in your bank register to match against the line items on
+   your bank statement. Ticking off the bank rec becomes a manual nightmare.
 
-## What it produces
+2. **QuickBooks Desktop often rejects the file.** Gusto's export uses formatting
+   the IIF importer is picky about (thousands separators in amounts, blank rows,
+   inconsistent columns), so the import errors out or brings numbers in wrong.
 
-For each employee, a check that withdraws the net pay from **Cash in bank** and
-offsets it to **Payroll Expenses**, so each paycheck shows up individually in the
-bank register and reconciles cleanly. The leftover tax/withholding becomes one
-**Payroll Taxes** check so the bank ties out. Output is tab-delimited, 2-decimal,
-no thousands commas, no blank rows, CRLF line endings — all the things QuickBooks
-Desktop's IIF importer is picky about.
+In short: Gusto's file is one big blob that doesn't match how the money actually
+moves through your bank — which is exactly what reconciliation depends on.
 
-The accounts (`Cash in bank`, `Payroll Expenses`) come straight from the Gusto
-file. If a payee or account doesn't exist yet, QuickBooks will offer to create it
-on import.
+## What Payroll Magic does
 
-## Files
+Payroll Magic reads the Gusto export and **rewrites it as clean, individual
+transactions** that QuickBooks Desktop imports without complaint:
 
-| File | What it is |
-|------|------------|
-| `payroll_magic.py` | The desktop app (GUI). |
-| `payroll_core.py`  | The conversion logic — parse Gusto, generate the QB IIF. No GUI, fully unit-tested. |
-| `tests/`           | Test suite + a sample Gusto export. Run `python3 tests/test_core.py`. |
-| `build/build.bat`  | One-time rebuild script (only needed if you ever want to rebuild the .exe yourself). |
+- **One balanced check per employee.** Each paycheck becomes its own `CHECK` —
+  money out of your bank account, offset to your payroll-expense account. Now every
+  paycheck shows up as a **separate line in the bank register**, so it reconciles
+  **one-to-one against your bank statement**, just like the real withdrawals do.
+- **You add the check numbers.** Before exporting, you type the check (or ACH)
+  number for each employee, so the transaction in QuickBooks matches the actual
+  item that cleared the bank.
+- **Taxes kept whole.** The employer/withheld taxes are consolidated into a single
+  "Payroll Taxes" check (with an optional reference number), so the bank still
+  **ties out to the penny** — total money out matches the original Gusto run
+  exactly.
+- **Import-ready formatting.** The output is tab-delimited, two-decimal, no
+  thousands commas, no blank rows, with the line endings QuickBooks Desktop
+  expects — fixing the import errors Gusto's raw file causes.
 
-## Building / rebuilding the .exe
+**The result:** instead of one lumped journal entry you can't reconcile, you get a
+tidy, reconcilable check for every paycheck — and the bank rec just ticks off.
 
-Double-click **`Build Payroll Magic.bat`** (in this folder). It auto-installs
-Python if needed and produces a standalone `dist/Payroll Magic.exe`. Run it again
-any time you change the code. (`build/build.bat` is an older variant that assumes
-Python is already installed — the one-click file above is the one to use.)
+### Before vs. after
 
-## Notes / assumptions
+| | Gusto's raw export | After Payroll Magic |
+|---|---|---|
+| Structure | 1 lumped journal entry | 1 check per employee + 1 tax check |
+| Shows in bank register | As a single combined amount | Each paycheck separately |
+| Bank reconciliation | Manual, painful | Ticks off one-to-one |
+| Check numbers | None | You add them per employee |
+| QuickBooks import | Often errors on formatting | Clean import |
+| Totals | — | Tie to the penny vs. the original |
 
-- Input is Gusto's **native** IIF export (GENERAL JOURNAL with `Check for <name>`
+It does **not** invent any data — it only re-shapes the same dollars Gusto already
+gave you. The accounts come straight from the Gusto file, and the grand total
+always matches the original run.
+
+## How it works (under the hood)
+
+1. **Read** the Gusto file and find each employee from the `Check for <name>` lines
+   (name + net pay). Anything left over (the gross/tax side) becomes the tax total —
+   computed as *total cash out − sum of employee nets*, so the result always
+   balances even if Gusto shifts its lines around.
+2. **You enter** each check number.
+3. **Export** a QuickBooks-ready IIF: one balanced `CHECK` per employee plus the tax
+   check, every transaction netting to zero.
+4. **Import** in QuickBooks Desktop: *File → Utilities → Import → IIF Files*
+   (back up your company file first — IIF imports can't be undone).
+
+## Versions in this repo
+
+- **`gas/`** — the browser version (Google Apps Script web app). Runs entirely in
+  your browser; your payroll file never leaves your computer.
+- **`payroll_magic.py` / `payroll_core.py`** — the desktop app (Python/tkinter) and
+  its conversion engine. `payroll_core.py` is GUI-free and fully unit-tested.
+- **`PayrollMagic.iss` + `.github/workflows/`** — builds a Windows installer
+  (`PayrollMagic-Setup.exe`) automatically in the cloud.
+- **`tests/`** — test suite + a sample export (with placeholder names). Run
+  `python3 tests/test_core.py`.
+
+## Notes
+
+- Input is Gusto's native IIF export (a `GENERAL JOURNAL` with `Check for <name>`
   lines). The parser reads columns **by header name**, so it tolerates Gusto
-  changing column order.
-- Per-employee amounts are **net pay** (what clears the bank) — matching how you
-  reconcile. Employer/withheld taxes are consolidated into the single Payroll
-  Taxes check, and the totals always tie back to the original file.
+  changing column order between exports.
+- Per-employee amounts are **net pay** — what actually clears the bank — which is
+  what reconciliation matches on. Employer/withheld taxes are consolidated into the
+  single tax check, and the totals always tie back to the original file.
+- When QuickBooks imports the file, any payee name or account it hasn't seen before
+  is offered for creation on the spot.

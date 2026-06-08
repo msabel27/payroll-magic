@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from payroll_core import (  # noqa: E402
-    parse_gusto, generate_fingercheck, PayrollParseError,
+    parse_gusto, generate_quickbooks_iif, PayrollParseError,
 )
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -60,7 +60,7 @@ def test_generate_balances_and_format():
     p.employees[2].docnum = "1003"
     p.tax_docnum = "EFT-TAX"
 
-    out = generate_fingercheck(p)
+    out = generate_quickbooks_iif(p)
 
     check("," not in out, "no commas anywhere in output")
     check("\r\n" in out, "uses CRLF line endings for QB Desktop")
@@ -105,7 +105,7 @@ def test_blank_docnums_ok():
     print("test_blank_docnums_ok")
     with open(SAMPLE) as f:
         p = parse_gusto(f.read())
-    out = generate_fingercheck(p)  # no check numbers entered
+    out = generate_quickbooks_iif(p)  # no check numbers entered
     rows = [l.split("\t") for l in out.replace("\r\n", "\n").rstrip("\n").split("\n")]
     trns = [r for r in rows if r[0] == "TRNS"]
     check(all(r[7] == "" for r in trns), "blank DOCNUM is allowed (left empty)")
