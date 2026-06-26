@@ -44,6 +44,21 @@
                font-size:12px; border:1px solid var(--line); border-radius:8px; padding:8px; }
     .hint { font-size:12px; color:var(--muted); margin-top:6px; }
     .hidden { display:none; }
+    .sel { margin-right:8px; }
+    .group { border:1px dashed var(--accent); border-radius:8px; padding:4px 10px; margin:6px 0; }
+    .group .row { border-bottom:0; }
+    .gmemo { flex:1 1 auto; padding:7px 9px; border:1px solid #cfd3da; border-radius:7px; font-size:14px; }
+    .gmemo:focus { outline:2px solid var(--accent); border-color:var(--accent); }
+    .subrow { color:var(--muted); font-size:12px; padding:2px 0 2px 26px;
+              display:flex; justify-content:space-between; }
+    .linkbtn { background:none; border:0; color:var(--accent); font-size:12px; cursor:pointer; padding:4px; }
+    .grouphdr { display:flex; justify-content:space-between; align-items:center; margin:14px 0 4px;
+                font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+    .totals { margin-top:16px; border-top:2px solid var(--line); padding-top:10px; font-size:14px; }
+    .totline { display:flex; justify-content:space-between; padding:3px 0; }
+    .totline.grand { font-weight:700; border-top:1px solid var(--line); margin-top:4px; padding-top:8px; }
+    .balok { color:var(--good); font-size:13px; }
+    .balbad { color:#c0392b; font-size:13px; }
   </style>
 </head>
 <body>
@@ -114,7 +129,7 @@ function getCol(row, cols, name){
 function parseGusto(text){
   var lines = text.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
   var trnsCols=null, splCols=null;
-  var result = { date:'', bankAccount:'', expenseAccount:'', employees:[], taxTotal:0 };
+  var result = { date:'', bankAccount:'', expenseAccount:'', employees:[], taxItems:[], groups:{}, taxTotal:0, offsetTotal:0 };
   var foundBlock=false, inBlock=false, curTrns=null, curSpls=[];
 
   function finish(){
@@ -124,8 +139,17 @@ function parseGusto(text){
     var bank = getCol(trow,tcols,'ACCNT').trim();
     if (bank) result.bankAccount = bank;
     result.date = reformatDate(getCol(trow,tcols,'DATE'));
-    var otherCash = money(getCol(trow,tcols,'AMOUNT'));
     var expenseGuess = '';
+    // Every line that hits the bank account is its own real-world withdrawal,
+    // so each becomes its own check. The TRNS header line is the first such
+    // line; "Check for <name>" splits are employee paychecks; anything else on
+    // the bank account (tax drafts, etc.) is kept as a separate check labeled
+    // by its own memo -- never merged together.
+    var headerAmt = money(getCol(trow,tcols,'AMOUNT'));
+    var headerMemo = getCol(trow,tcols,'MEMO').trim();
+    if (Math.abs(headerAmt) > 0.005){
+      result.taxItems.push({ name: headerMemo || 'Payroll Taxes', amount: Math.abs(headerAmt), docnum:'', groupId:null });
+    }
     for (var i=0;i<curSpls.length;i++){
       var scols=curSpls[i].cols, srow=curSpls[i].row;
       var acct=getCol(srow,scols,'ACCNT').trim();
@@ -133,15 +157,16 @@ function parseGusto(text){
       var memo=getCol(srow,scols,'MEMO').trim();
       var m=memo.match(/^\s*check\s+for\s+(.+?)\s*$/i);
       if (acct===result.bankAccount && m){
-        result.employees.push({ name:m[1].trim(), amount:Math.abs(amt), docnum:'' });
+        result.employees.push({ name:m[1].trim(), amount:Math.abs(amt), docnum:'', groupId:null });
       } else if (acct===result.bankAccount){
-        otherCash += amt;
-      } else if (!expenseGuess){
-        expenseGuess = acct;
+        if (Math.abs(amt) > 0.005)
+          result.taxItems.push({ name: memo || 'Payroll Taxes', amount: Math.abs(amt), docnum:'', groupId:null });
+      } else {
+        if (!expenseGuess) expenseGuess = acct;
+        result.offsetTotal += amt;   // expense/liability side, for the balance cross-check
       }
     }
     if (expenseGuess) result.expenseAccount = expenseGuess;
-    result.taxTotal += Math.abs(otherCash);
   }
 
   for (var li=0; li<lines.length; li++){
@@ -169,6 +194,7 @@ function parseGusto(text){
   if (!result.employees.length) throw new Error("No employee checks found. Expected 'Check for <name>' lines.");
   if (!result.expenseAccount) result.expenseAccount = 'Payroll Expenses';
   if (!result.bankAccount) result.bankAccount = 'Cash in bank';
+  result.taxTotal = result.taxItems.reduce(function(s,it){ return s + it.amount; }, 0);
   return result;
 }
 
@@ -185,14 +211,29 @@ function generate(parsed){
   out.push(['!TRNS','TRNSTYPE','DATE','ACCNT','CLASS','AMOUNT','NAME','DOCNUM','MEMO','CLEAR','TOPRINT'].join('\t'));
   out.push(['!SPL','TRNSTYPE','DATE','ACCNT','CLASS','AMOUNT','NAME','INVITEM','MEMO','REIMBEXP'].join('\t'));
   out.push('!ENDTRNS');
-  parsed.employees.forEach(function(e){
-    out = out.concat(checkBlock(parsed.date, parsed.bankAccount, parsed.expenseAccount,
-                                e.name, e.amount, (e.docnum||'').trim()));
-  });
-  if (Math.round(parsed.taxTotal*100)/100 > 0){
-    out = out.concat(checkBlock(parsed.date, parsed.bankAccount, parsed.expenseAccount,
-                                'Payroll Taxes', parsed.taxTotal, (parsed.taxDocnum||'').trim()));
+  // By default every paycheck and tax/other line is its own check. Grouping is
+  // opt-in and works across paychecks and tax lines alike: each group collapses
+  // into one summed check labeled by the group's memo, emitted where its first
+  // member appears so source order is preserved.
+  var groups = parsed.groups || {};
+  var all = (parsed.employees||[]).concat(parsed.taxItems||[]);
+  var emitted = {};
+  function emit(name, amount, docnum){
+    if (Math.round(amount*100)/100 > 0){
+      out = out.concat(checkBlock(parsed.date, parsed.bankAccount, parsed.expenseAccount,
+                                  name, amount, (docnum||'').trim()));
+    }
   }
+  all.forEach(function(it){
+    if (it.groupId == null){
+      emit(it.name, it.amount, it.docnum);
+    } else if (!emitted[it.groupId]){
+      emitted[it.groupId] = true;
+      var sum = all.reduce(function(s,x){ return s + (x.groupId===it.groupId ? x.amount : 0); }, 0);
+      var g = groups[it.groupId] || {};
+      emit(g.memo || 'Payroll Taxes', sum, g.docnum || '');
+    }
+  });
   return out.join('\r\n') + '\r\n';
 }
 
@@ -227,8 +268,10 @@ document.getElementById('file').addEventListener('change', function(ev){
       renderRows();
       document.getElementById('table').classList.remove('hidden');
       document.getElementById('export').disabled = false;
-      var n = parsed.employees.length;
-      setStatus(n + ' employee check' + (n===1?'':'s') + ' + tax. Enter check numbers, then Export.');
+      var n = parsed.employees.length, t = parsed.taxItems.length;
+      setStatus(n + ' employee check' + (n===1?'':'s') +
+                (t ? ' + ' + t + ' tax/other check' + (t===1?'':'s') : '') +
+                '. Enter check numbers, then Export.');
     } catch(e){
       parsed = null;
       document.getElementById('table').classList.add('hidden');
@@ -239,30 +282,133 @@ document.getElementById('file').addEventListener('change', function(ev){
   reader.readAsText(f);
 });
 
+// Each line is its own check by default. Ticking 2+ lines and pressing
+// "Group selected" collapses them into one summed check with an editable memo.
+// Works across paychecks and tax lines; multiple independent groups are allowed.
 function renderRows(){
   var box = document.getElementById('rows');
   box.innerHTML = '';
-  parsed.employees.forEach(function(e, i){
-    var row = document.createElement('div'); row.className='row';
-    row.innerHTML = '<div class="name"></div><div class="amt"></div>' +
-                    '<input class="docnum" type="text" placeholder="check #">';
-    row.querySelector('.name').textContent = e.name;
-    row.querySelector('.amt').textContent = fmtMoney(e.amount);
-    row.querySelector('.docnum').addEventListener('input', function(ev){
-      parsed.employees[i].docnum = ev.target.value;
+  parsed.groups = parsed.groups || {};
+
+  // Unified view over paychecks + tax lines. uid is stable for selection.
+  var items = parsed.employees.map(function(e, i){ return { ref:e, kind:'emp', i:i, ph:'check #' }; })
+    .concat(parsed.taxItems.map(function(t, i){ return { ref:t, kind:'tax', i:i, ph:'ref # (optional)' }; }))
+    .filter(function(it){ return Math.round(it.ref.amount*100)/100 > 0; });
+  function uid(it){ return it.kind + it.i; }
+
+  function groupBtn(){
+    var bar = document.createElement('div'); bar.className='toolbar';
+    var b = document.createElement('button'); b.className='btn secondary'; b.textContent='Group selected';
+    b.addEventListener('click', function(){
+      var picks = [].slice.call(box.querySelectorAll('.sel:checked')).map(function(c){ return c.getAttribute('data-uid'); });
+      if (picks.length < 2){ setStatus('Tick at least two lines to group them.', 'err'); return; }
+      var chosen = items.filter(function(it){ return picks.indexOf(uid(it)) >= 0; });
+      var gid = 'g' + (parsed._nextGid = (parsed._nextGid||0) + 1);
+      parsed.groups[gid] = { memo: chosen[0].ref.name, docnum:'' };
+      chosen.forEach(function(it){ it.ref.groupId = gid; });
+      setStatus(''); renderRows();
     });
-    box.appendChild(row);
+    bar.appendChild(b); return bar;
+  }
+
+  // --- existing groups (each a summed check) ---
+  var gids = [];
+  items.forEach(function(it){ var g=it.ref.groupId; if(g!=null && gids.indexOf(g)<0) gids.push(g); });
+  if (gids.length){
+    var gh = document.createElement('div'); gh.className='grouphdr';
+    gh.innerHTML = '<span>Combined checks</span>'; box.appendChild(gh);
+  }
+  gids.forEach(function(gid){
+    var members = items.filter(function(it){ return it.ref.groupId === gid; });
+    var sum = members.reduce(function(s,it){ return s + it.ref.amount; }, 0);
+    var g = parsed.groups[gid] || (parsed.groups[gid] = { memo:'Payroll Taxes', docnum:'' });
+    var block = document.createElement('div'); block.className='group';
+    var head = document.createElement('div'); head.className='row';
+    head.innerHTML = '<input class="gmemo" type="text"><div class="amt"></div>' +
+                     '<input class="docnum" type="text" placeholder="ref #">' +
+                     '<button class="linkbtn ungroup">Ungroup</button>';
+    var gm = head.querySelector('.gmemo'); gm.value = g.memo;
+    gm.addEventListener('input', function(ev){ g.memo = ev.target.value; renderTotals(box); });
+    head.querySelector('.amt').textContent = fmtMoney(sum);
+    var gd = head.querySelector('.docnum'); gd.value = g.docnum || '';
+    gd.addEventListener('input', function(ev){ g.docnum = ev.target.value; });
+    head.querySelector('.ungroup').addEventListener('click', function(){
+      members.forEach(function(it){ it.ref.groupId = null; });
+      delete parsed.groups[gid]; renderRows();
+    });
+    block.appendChild(head);
+    members.forEach(function(it){
+      var sub = document.createElement('div'); sub.className='subrow';
+      var nm = document.createElement('span'); nm.textContent = it.ref.name;
+      var am = document.createElement('span'); am.textContent = fmtMoney(it.ref.amount);
+      sub.appendChild(nm); sub.appendChild(am); block.appendChild(sub);
+    });
+    box.appendChild(block);
   });
-  if (Math.round(parsed.taxTotal*100)/100 > 0){
-    var row = document.createElement('div'); row.className='row tax';
-    row.innerHTML = '<div class="name">Payroll Taxes (ref# optional)</div><div class="amt"></div>' +
-                    '<input class="docnum" type="text" placeholder="ref # (optional)">';
-    row.querySelector('.amt').textContent = fmtMoney(parsed.taxTotal);
-    row.querySelector('.docnum').addEventListener('input', function(ev){
-      parsed.taxDocnum = ev.target.value;
-    });
+
+  // --- ungrouped lines, each its own check, selectable for grouping ---
+  function renderItem(it){
+    var row = document.createElement('div'); row.className = 'row' + (it.kind==='tax' ? ' tax' : '');
+    row.innerHTML = '<input class="sel" type="checkbox"><div class="name"></div><div class="amt"></div>' +
+                    '<input class="docnum" type="text">';
+    var cb = row.querySelector('.sel'); cb.setAttribute('data-uid', uid(it));
+    row.querySelector('.name').textContent = it.ref.name;
+    row.querySelector('.amt').textContent = fmtMoney(it.ref.amount);
+    var dn = row.querySelector('.docnum'); dn.placeholder = it.ph; dn.value = it.ref.docnum || '';
+    dn.addEventListener('input', function(ev){ it.ref.docnum = ev.target.value; });
     box.appendChild(row);
   }
+  var ungrouped = items.filter(function(it){ return it.ref.groupId == null; });
+  var emps = ungrouped.filter(function(it){ return it.kind==='emp'; });
+  var taxes = ungrouped.filter(function(it){ return it.kind==='tax'; });
+  if (emps.length){
+    var eh = document.createElement('div'); eh.className='grouphdr'; eh.innerHTML='<span>Employee checks</span>';
+    box.appendChild(eh); emps.forEach(renderItem);
+  }
+  if (taxes.length){
+    var th = document.createElement('div'); th.className='grouphdr'; th.innerHTML='<span>Tax / other</span>';
+    box.appendChild(th); taxes.forEach(renderItem);
+  }
+
+  if (items.length > 1) box.appendChild(groupBtn());
+  renderTotals(box);
+}
+
+function renderTotals(box){
+  var old = document.getElementById('totals'); if (old) old.remove();
+  var empTotal = parsed.employees.reduce(function(s,e){ return s + e.amount; }, 0);
+  var taxTotal = (parsed.taxItems||[]).reduce(function(s,t){ return s + t.amount; }, 0);
+  var grand = empTotal + taxTotal;
+  var offset = Math.abs(parsed.offsetTotal || 0);
+  // Number of checks the export will produce: ungrouped lines + one per group.
+  var all = parsed.employees.concat(parsed.taxItems||[]);
+  var gset = {}; var nGroups = 0, nUngrouped = 0;
+  all.forEach(function(it){
+    if (it.groupId == null) nUngrouped++;
+    else if (!gset[it.groupId]) { gset[it.groupId] = 1; nGroups++; }
+  });
+  var nChecks = nUngrouped + nGroups;
+  var box2 = document.createElement('div'); box2.className='totals'; box2.id='totals';
+  function line(label, val, cls){
+    var r = document.createElement('div'); r.className='totline' + (cls?(' '+cls):'');
+    var a = document.createElement('span'); a.textContent = label;
+    var b = document.createElement('span'); b.textContent = val;
+    r.appendChild(a); r.appendChild(b); box2.appendChild(r);
+  }
+  line('Employee checks (' + parsed.employees.length + ')', fmtMoney(empTotal));
+  if (parsed.taxItems && parsed.taxItems.length) line('Tax / other (' + parsed.taxItems.length + ')', fmtMoney(taxTotal));
+  line('Total leaving bank — ' + nChecks + ' check' + (nChecks===1?'':'s'), fmtMoney(grand), 'grand');
+  var bal = document.createElement('div');
+  if (offset > 0.005 && Math.abs(grand - offset) < 0.005){
+    bal.className='balok'; bal.textContent = '✓ Balances against the Gusto file (' + fmtMoney(offset) + ')';
+  } else if (offset > 0.005){
+    bal.className='balbad';
+    bal.textContent = '⚠ Off by ' + fmtMoney(Math.abs(grand - offset)) + ' vs the Gusto file (' + fmtMoney(offset) + ') — check the source export.';
+  } else {
+    bal.className=''; bal.textContent = '';
+  }
+  if (bal.textContent) box2.appendChild(bal);
+  box.appendChild(box2);
 }
 
 function triggerDownload(filename, text){
