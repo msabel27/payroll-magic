@@ -142,12 +142,36 @@ function testGrouping(rel) {
   check(helpers(out).checks === 2 && helpers(out).allZero, '2 independent group checks, all balance');
 }
 
+// Regression: a payroll paid entirely by direct deposit has no "Check for
+// <name>" lines -- only the lump net-pay debit and the tax debit hit the bank.
+// It must still convert (each bank line its own check), not error out.
+const SAMPLE_DD = fs.readFileSync(path.join(__dirname, 'sample-direct-deposit.iif'), 'utf8');
+function testDirectDepositOnly(rel) {
+  console.log('Testing ' + rel + ' (direct deposit only)');
+  const { parseGusto, generate } = loadLogic(path.join(ROOT, rel));
+  let p;
+  try { p = parseGusto(SAMPLE_DD); } catch (e) { check(false, 'parses without error (threw: ' + e.message + ')'); return; }
+  check(p.employees.length === 0, 'no employee checks');
+  const items = p.taxItems.map(t => t.name + '=' + t.amount.toFixed(2)).join(', ');
+  check(items === 'Payroll period 12/01/2026 - 12/07/2026=1737.87, Debit tax=1867.57',
+        'bank lines kept as separate checks: ' + items);
+  const h = helpers(generate(p));
+  check(h.checks === 2 && h.allZero, '2 checks, each balances to zero');
+
+  let threw = false;
+  try { parseGusto('!TRNS\tTRNSTYPE\tACCNT\tAMOUNT\tMEMO\nTRNS\tGENERAL JOURNAL\tCash in bank\t0\tx\nENDTRNS\n'); }
+  catch (e) { threw = true; }
+  check(threw, 'a file with no bank withdrawals still errors');
+}
+
 testFile('standalone/PayrollMagic.html');
 testFile('gas/Index.html');
 testTwoTax('standalone/PayrollMagic.html');
 testTwoTax('gas/Index.html');
 testGrouping('standalone/PayrollMagic.html');
 testGrouping('gas/Index.html');
+testDirectDepositOnly('standalone/PayrollMagic.html');
+testDirectDepositOnly('gas/Index.html');
 
 console.log(failures ? ('\nFAILED: ' + failures + ' check(s)') : '\nALL TESTS PASSED');
 process.exit(failures ? 1 : 0);

@@ -190,7 +190,10 @@ function parseGusto(text){
   if (inBlock) finish();
 
   if (!foundBlock) throw new Error("No transactions found. This doesn't look like a Gusto IIF export.");
-  if (!result.employees.length) throw new Error("No employee checks found. Expected 'Check for <name>' lines.");
+  // Direct-deposit-only payrolls have no "Check for <name>" lines; their bank
+  // lines (net-pay lump, tax debit) are still valid checks on their own.
+  if (!result.employees.length && !result.taxItems.length)
+    throw new Error("No bank withdrawals found. Expected 'Check for <name>' or other lines on the bank account.");
   if (!result.expenseAccount) result.expenseAccount = 'Payroll Expenses';
   if (!result.bankAccount) result.bankAccount = 'Cash in bank';
   result.taxTotal = result.taxItems.reduce(function(s,it){ return s + it.amount; }, 0);
@@ -268,8 +271,9 @@ document.getElementById('file').addEventListener('change', function(ev){
       document.getElementById('table').classList.remove('hidden');
       document.getElementById('export').disabled = false;
       var n = parsed.employees.length, t = parsed.taxItems.length;
-      setStatus(n + ' employee check' + (n===1?'':'s') +
-                (t ? ' + ' + t + ' tax/other check' + (t===1?'':'s') : '') +
+      setStatus((n ? n + ' employee check' + (n===1?'':'s') + (t ? ' + ' : '') : '') +
+                (t ? t + ' tax/other check' + (t===1?'':'s') : '') +
+                (n ? '' : ' (no paper checks — direct deposit only)') +
                 '. Enter check numbers, then Export.');
     } catch(e){
       parsed = null;

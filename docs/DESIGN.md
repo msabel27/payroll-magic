@@ -55,7 +55,9 @@ Gusto .iif ──parseGusto──> parsed ──[user types check #s]──>
 
 ## Error handling
 
-- Not an IIF / no transactions / no `Check for` lines → a clear in-page error.
+- Not an IIF / no transactions / no bank withdrawals → a clear in-page error.
+- Direct-deposit-only payrolls (no `Check for` lines) are fine: the net-pay lump and
+  tax debit on the bank account each become their own check.
 - Amounts tolerant of commas, `$`, blanks.
 - Tax check omitted when it computes to 0.
 - If a browser blocks the download, a "Show text" fallback lets the user copy the
